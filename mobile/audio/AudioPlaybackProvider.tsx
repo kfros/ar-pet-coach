@@ -76,20 +76,19 @@ export function AudioPlaybackProvider({ children }: AudioPlaybackProviderProps) 
     }
   }, [player]);
 
-  // Teardown cleanup: Clear lock-screen controls (relying on useAudioPlayer for player disposal)
-  useEffect(() => {
-    return () => {
-      try {
-        if (player && typeof player.clearLockScreenControls === 'function') {
-          player.clearLockScreenControls();
-        } else if (player && typeof player.setActiveForLockScreen === 'function') {
-          player.setActiveForLockScreen(false);
-        }
-      } catch (e) {
-        // Silently catch teardown errors to prevent unhandled rejections
+  const clearControls = useCallback(() => {
+    try {
+      if (typeof player?.clearLockScreenControls === 'function') {
+        player.clearLockScreenControls();
+      } else {
+        player?.setActiveForLockScreen?.(false);
       }
-    };
+    } catch {
+      // The native player may already be disposed during teardown.
+    }
   }, [player]);
+
+  useEffect(() => clearControls, [clearControls]);
 
   const isLoaded = playerStatus?.isLoaded ?? player?.isLoaded ?? false;
   const isBuffering = playerStatus?.isBuffering ?? player?.isBuffering ?? false;
@@ -136,12 +135,13 @@ export function AudioPlaybackProvider({ children }: AudioPlaybackProviderProps) 
       }
       player.play();
     } catch (e: any) {
+      clearControls();
       console.warn('[AudioPlaybackProvider] Play error:', e);
       setErrorMessage('Audio playback failed.');
     } finally {
       commandInFlight.current = false;
     }
-  }, [player, errorMessage]);
+  }, [player, errorMessage, clearControls]);
 
   const pause = useCallback(async () => {
     if (commandInFlight.current) return;
@@ -164,20 +164,19 @@ export function AudioPlaybackProvider({ children }: AudioPlaybackProviderProps) 
     commandInFlight.current = true;
     try {
       player.pause();
-      if (typeof player.seekTo === 'function') {
-        await player.seekTo(0);
-      }
-      if (typeof player.clearLockScreenControls === 'function') {
-        player.clearLockScreenControls();
-      } else if (typeof player.setActiveForLockScreen === 'function') {
-        player.setActiveForLockScreen(false);
+      try {
+        if (typeof player.seekTo === 'function') {
+          await player.seekTo(0);
+        }
+      } finally {
+        clearControls();
       }
     } catch (e: any) {
       console.warn('[AudioPlaybackProvider] Stop error:', e);
     } finally {
       commandInFlight.current = false;
     }
-  }, [player]);
+  }, [player, clearControls]);
 
   const seekTo = useCallback(async (seconds: number) => {
     if (!Number.isFinite(seconds) || Number.isNaN(seconds)) {

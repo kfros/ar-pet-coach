@@ -187,6 +187,31 @@ describe('AudioPlaybackProvider & useAudioPlayback (CP-AUDIO-003)', () => {
     expect(mockPlayer.seekTo.mock.calls.length).toBe(callCountBefore);
   });
 
+  test('failed play releases lock-screen controls and retry never autoplays', async () => {
+    mockPlayer.play.mockImplementationOnce(() => { throw new Error('Play failed'); });
+    const { getByTestId } = render(
+      <AudioPlaybackProvider><TestAudioConsumer /></AudioPlaybackProvider>
+    );
+    await act(async () => { fireEvent.press(getByTestId('btn-play')); });
+    expect(getByTestId('status').props.children).toBe('error');
+    expect(mockPlayer.clearLockScreenControls).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.press(getByTestId('btn-retry')); });
+    expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+    expect(getByTestId('status').props.children).toBe('ready');
+  });
+
+  test('stop releases lock-screen controls even when rewinding fails', async () => {
+    mockPlayer.seekTo.mockRejectedValueOnce(new Error('Seek failed'));
+    const { getByTestId } = render(
+      <AudioPlaybackProvider><TestAudioConsumer /></AudioPlaybackProvider>
+    );
+    await act(async () => { fireEvent.press(getByTestId('btn-play')); });
+    await act(async () => { fireEvent.press(getByTestId('btn-stop')); });
+    expect(mockPlayer.pause).toHaveBeenCalled();
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(0);
+    expect(mockPlayer.clearLockScreenControls).toHaveBeenCalledTimes(1);
+  });
+
   test('provider unmount clears lock-screen controls', async () => {
     const { unmount } = render(
       <AudioPlaybackProvider>
